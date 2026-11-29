@@ -49,6 +49,9 @@ class Mod:
 def _path(base: Path, value, key: str) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{key} deve ser um caminho não vazio entre aspas.")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ConfigError(f"{key} contém caracteres de controle. "
+                          "Em caminhos do Windows, use aspas simples ou barras '/'.")
     return (base / Path(value).expanduser()).resolve()
 
 
@@ -201,7 +204,12 @@ def load_config(path: str) -> dict:
         raise ConfigError(f"Config não encontrada: {config_path} "
                           "(copie examples/config.ck2.toml para config.toml, "
                           "ou examples/config.eu4.toml para config.eu4.toml na raiz)") from error
-    except (tomllib.TOMLDecodeError, UnicodeError) as error:
+    except tomllib.TOMLDecodeError as error:
+        hint = ""
+        if "escape" in str(error).lower():
+            hint = " Em caminhos do Windows, use aspas simples ou barras '/'."
+        raise ConfigError(f"TOML inválido em {config_path}: {error}{hint}") from error
+    except UnicodeError as error:
         raise ConfigError(f"TOML inválido em {config_path}: {error}") from error
     base = cfg["_base"] = config_path.parent
     _validate(cfg)
@@ -247,14 +255,27 @@ def resolve_mods(cfg: dict, only: str | None) -> list[Mod]:
             mods.append(Mod(name, path, profile.id))
     if not mods:
         raise ConfigError("Nenhum mod selecionado. Confira mods.path e o filtro --mod.")
+    tr = cfg["translate"]
+    out_root = tr["output_dir"]
+    overlay = tr["mode"] == "overlay"
+    if overlay:
+        for original in original_paths:
+            if out_root.is_relative_to(original):
+                raise ConfigError(
+                    f"translate.output_dir '{out_root}' se sobrepõe ao mod original em '{original}'. "
+                    "Escolha uma pasta de saída separada, fora do original."
+                )
     slugs = set()
     for mod in mods:
         if mod.slug in slugs:
             raise ConfigError(f"Mods com o mesmo nome de saída '{mod.slug}'. Use nomes distintos ou --mod.")
         slugs.add(mod.slug)
-        target = (cfg["translate"]["output_dir"] / f"{mod.slug}_ptbr").resolve()
-        if cfg["translate"]["mode"] == "overlay" and any(
-                target == original or target.is_relative_to(original)
-                or original.is_relative_to(target) for original in original_paths):
-            raise ConfigError(f"A saída de {mod.name} coincide ou se sobrepõe a um mod original. Mude translate.output_dir.")
+        if overlay:
+            target = (out_root / f"{mod.slug}_ptbr").resolve()
+            for original in original_paths:
+                if target.is_relative_to(original) or original.is_relative_to(target):
+                    raise ConfigError(
+                        f"A saída de {mod.name} em '{target}' se sobrepõe ao mod original em '{original}'. "
+                        "Escolha uma pasta separada em translate.output_dir."
+                    )
     return mods

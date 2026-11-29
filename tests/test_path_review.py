@@ -26,8 +26,26 @@ class PathReviewTests(unittest.TestCase):
                         f"[[mods]]\nname='Beta'\npath='out/alpha_ptbr{suffix}'\n",
                         encoding="utf-8",
                     )
-                    with self.assertRaisesRegex(ConfigError, "sobrepõe"):
+                    with self.assertRaisesRegex(ConfigError, "sobrepõe") as raised:
                         resolve_mods(load_config(str(config)), "Alpha")
+                    for path in (root / "out/alpha_ptbr", beta):
+                        self.assertIn(f"'{path}'", str(raised.exception))
+
+    def test_windows_path_escapes_explain_how_to_write_the_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "config.toml"
+            for output, message in (
+                (r'"D:\Mods\CK2Plus"', "TOML inválido"),
+                (r'"D:\traducao"', "translate.output_dir contém caracteres de controle"),
+            ):
+                with self.subTest(output=output):
+                    config.write_text(
+                        f"[translate]\noutput_dir={output}\n[[mods]]\nname='CK2Plus'\npath='original'\n",
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(ConfigError, message) as raised:
+                        load_config(str(config))
+                    self.assertIn("use aspas simples ou barras '/'", str(raised.exception))
 
     def test_filter_still_selects_independent_mods(self):
         with tempfile.TemporaryDirectory() as directory:

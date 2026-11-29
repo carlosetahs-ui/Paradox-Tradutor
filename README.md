@@ -74,7 +74,10 @@ path = 'mods/a game of thrones'
 Extraia o mod antes de traduzir. `path` aponta para a pasta que contém `localisation`, e `name`
 deve ser o nome exato do descritor `.mod` original para que a dependência funcione no jogo.
 Todos os caminhos relativos, inclusive `mod_file`, são resolvidos a partir da pasta da configuração.
-No Windows, use aspas simples nos caminhos com barras invertidas.
+No Windows, use aspas simples nos caminhos com barras invertidas, como `'D:\Mods\CK2Plus'`.
+Também é possível usar barras `/`, como em `"D:/Mods/CK2Plus"`.
+Em modo `overlay`, defina `translate.output_dir` fora da pasta de cada mod original.
+Para o exemplo acima, use `output_dir = "D:/Traducoes/CK2Plus PT-BR"`.
 
 O CK2 não possui coluna de português. Com `write_columns = ["english"]`, selecione **inglês** no jogo.
 Para ocupar todos os idiomas disponíveis, use `["english", "french", "german", "spanish"]`.
