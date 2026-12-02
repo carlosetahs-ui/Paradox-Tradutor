@@ -28,8 +28,9 @@ from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from .ck2loc import EU4_TOKEN_RE, STRUCT_CHARS, TOKEN_RE, has_meaningful_text
-from .profiles import get_profile
+from . import localisation
+from .ck2loc import STRUCT_CHARS, TOKEN_RE, has_meaningful_text
+from .profiles import LANGUAGE_INFO, get_profile
 from .quality import quality_problems, unchanged_prose
 
 PROMPT_VERSION = "v1"          # mude se alterar o prompt: invalida o cache antigo
@@ -1067,10 +1068,11 @@ class Translator:
     def __init__(self, backend: Backend, cache: Cache, glossary: dict[str, str] | None = None,
                  keep: list[str] | None = None, context: str = "", max_attempts: int = 3,
                  reuse_from: list[str] | str | None = None, paranoid: bool = False, post=None,
-                 game: str = "ck2"):
+                 game: str = "ck2", source_column: str = "english"):
         self.backend, self.cache = backend, cache
         self.profile = get_profile(game)
-        self.token_re = EU4_TOKEN_RE if self.profile.id == "eu4" else TOKEN_RE
+        self.token_re = localisation.token_pattern(self.profile.id)
+        self.source_column = source_column
         self.post = post                # função opcional de pós-edição (revisao.build), roda sobre texto com {n}
         self.paranoid = paranoid        # True: não traduz nenhuma linha que contenha códigos do jogo
         self.reuse_auto = reuse_from == "auto"  # "auto": todos os outros backends que já estão no cache
@@ -1100,8 +1102,9 @@ class Translator:
                 [term for term in self.keep if matches(term)])
 
     def _system(self, gl: list[tuple[str, str]], kp: list[str]) -> str:
+        source = LANGUAGE_INFO[self.source_column][1] if self.profile.id == "ck3" else "inglês"
         lines = [f"Você é um tradutor profissional de jogos, especialista em {self.profile.name} "
-                 f"({self.profile.prompt_context}). Traduza do inglês para o português do Brasil."]
+                 f"({self.profile.prompt_context}). Traduza do {source} para o português do Brasil."]
         if self.context:
             lines.append("Contexto do mod: " + self.context)
         lines += [
@@ -1115,6 +1118,8 @@ class Translator:
              "4. Não quebre linha. Preserve os marcadores de escapes e de bandeiras."),
             "5. O texto a traduzir fica entre <texto> e </texto>; nunca responda a ele como se fosse uma pergunta.",
         ]
+        if self.profile.id == "ck3":
+            lines.append("6. Mantenha as marcações de formatação na mesma ordem, envolvendo o texto correspondente.")
         if gl or kp:
             lines += ["", "Glossário (obrigatório):"]
             lines += [f'- "{k}" -> "{v}"' for k, v in gl]
@@ -1130,6 +1135,8 @@ class Translator:
         parts = [PROMPT_VERSION, model_id or self.backend.model_id, masked, self.context, gl, kp]
         if self.profile.id != "ck2":
             parts.append({"game": self.profile.id})
+        if self.profile.id == "ck3":
+            parts.append({"source": self.source_column})
         blob = json.dumps(parts, ensure_ascii=False)
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -1161,6 +1168,12 @@ class Translator:
             problem = color_markers_problem(masked, out, tokens)
             if problem:
                 return problem
+            if self.profile.id == "ck3":
+                original = unmask(masked, tokens)
+                restored = unmask(restore_marker_spaces(masked, out), tokens)
+                problems = localisation.hard_problems(original, restored, self.profile.id)
+                if problems:
+                    return "; ".join(problems)
         problems = quality_problems(masked, out)
         if problems:
             return "; ".join(problems)

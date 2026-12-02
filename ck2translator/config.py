@@ -43,7 +43,7 @@ class Mod:
 
     @property
     def loc_dir(self) -> Path:
-        return self.path / "localisation"
+        return self.path / get_profile(self.game).loc_directory
 
 
 def _path(base: Path, value, key: str) -> Path:
@@ -113,11 +113,11 @@ def _validate(cfg: dict) -> None:
     for key, options in (("mode", ("overlay", "inplace")), ("safety", ("normal", "strict", "paranoid"))):
         if tr[key] not in options:
             raise ConfigError(f"translate.{key} deve ser uma destas opções: {', '.join(options)}")
-    if profile.id == "eu4":
+    if profile.overlay_only:
         if tr["mode"] != "overlay":
-            raise ConfigError("EU4 exige translate.mode = 'overlay' para gerar um mod de tradução separado.")
+            raise ConfigError(f"{profile.id.upper()} exige translate.mode = 'overlay' para gerar um mod de tradução separado.")
         if tr["write_columns"] != [tr["source_column"]]:
-            raise ConfigError("EU4 exige write_columns = [source_column]: a tradução usa o mesmo idioma nativo "
+            raise ConfigError(f"{profile.id.upper()} exige write_columns = [source_column]: a tradução usa o mesmo idioma nativo "
                               "do arquivo original. Para PT-BR, use source_column = 'english' e write_columns = ['english'].")
     _number(tr, "workers", integer=True, positive=True)
     if type(tr["ptbr_fix"]) is not bool:
@@ -202,8 +202,8 @@ def load_config(path: str) -> dict:
         cfg = tomllib.loads(config_path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as error:
         raise ConfigError(f"Config não encontrada: {config_path} "
-                          "(copie examples/config.ck2.toml para config.toml, "
-                          "ou examples/config.eu4.toml para config.eu4.toml na raiz)") from error
+                          "(copie examples/config.ck2.toml para config.toml ou use os exemplos "
+                          "config.eu4.toml e config.ck3.toml com --config)") from error
     except tomllib.TOMLDecodeError as error:
         hint = ""
         if "escape" in str(error).lower():
@@ -214,7 +214,8 @@ def load_config(path: str) -> dict:
     base = cfg["_base"] = config_path.parent
     _validate(cfg)
     warn_unknown_keys(cfg)
-    for key, default in (("output_dir", "saida"), ("cache", "cache.sqlite")):
+    default_output = "saida_ck3" if cfg["game"]["id"] == "ck3" else "saida"
+    for key, default in (("output_dir", default_output), ("cache", "cache.sqlite")):
         cfg["translate"][key] = _path(base, cfg["translate"].get(key, default), f"translate.{key}")
     load_terms(cfg, base)
     return cfg
@@ -231,20 +232,20 @@ def _read_mod_name(path: Path) -> str | None:
 
 def resolve_mods(cfg: dict, only: str | None) -> list[Mod]:
     profile = get_profile(cfg)
-    if profile.id == "eu4" and cfg["translate"]["mode"] != "overlay":
-        raise ConfigError("EU4 exige translate.mode = 'overlay' para gerar um mod de tradução separado.")
+    if profile.overlay_only and cfg["translate"]["mode"] != "overlay":
+        raise ConfigError(f"{profile.id.upper()} exige translate.mode = 'overlay' para gerar um mod de tradução separado.")
     mods = []
     original_paths = []
     for entry in cfg["mods"]:
         path = _path(cfg["_base"], entry["path"], "mods.path")
-        if not (path / "localisation").is_dir():
-            print(f"AVISO: '{path}' não tem pasta localisation; ignorado.")
+        if not (path / profile.loc_directory).is_dir():
+            print(f"AVISO: '{path}' não tem pasta {profile.loc_directory}; ignorado.")
             continue
         original_paths.append(path)
         name = entry.get("name")
         if not name and entry.get("mod_file"):
             name = _read_mod_name(_path(cfg["_base"], entry["mod_file"], "mods.mod_file"))
-        if not name and profile.id == "eu4":
+        if not name and profile.overlay_only:
             name = _read_mod_name(path / "descriptor.mod")
         if not name:
             name = next((found for file in sorted(path.glob("*.mod")) if (found := _read_mod_name(file))), None)

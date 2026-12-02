@@ -2,21 +2,27 @@
 from __future__ import annotations
 
 from pathlib import Path
+from re import Pattern
 
-from . import ck2loc, eu4loc
+from . import ck2loc, ck3loc, eu4loc
 from .profiles import get_profile
 
-_FORMATS = {"ck2": ck2loc, "eu4": eu4loc}
+_FORMATS = {"ck2": ck2loc, "eu4": eu4loc, "ck3": ck3loc}
 
 
 def read(path: Path, game: str, *, ignore_invalid: bool = False, data: bytes | None = None):
     path = Path(path)
     game = get_profile(game).id
+    loc_file = _FORMATS[game].LocFile
     if data is None:
         data = path.read_bytes()
-    if game == "eu4":
-        return eu4loc.LocFile.from_bytes(path, data, ignore_invalid=ignore_invalid)
-    return _FORMATS[game].LocFile.from_bytes(path, data)
+    if loc_file is ck2loc.LocFile:
+        return loc_file.from_bytes(path, data)
+    return loc_file.from_bytes(path, data, ignore_invalid=ignore_invalid)
+
+
+def token_pattern(game: str) -> Pattern[str]:
+    return _FORMATS[get_profile(game).id].TOKEN_RE
 
 
 def source_entries(loc, language: str, *, destination=None):

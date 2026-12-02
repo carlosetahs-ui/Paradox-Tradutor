@@ -8,11 +8,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import ClassVar, Iterator
 
 from .ck2loc import EU4_TOKEN_RE, STRUCT_CHARS, color_problems
 from .files import atomic_write
 
+TOKEN_RE = EU4_TOKEN_RE
 _HEADER_RE = re.compile(r"[ \t]*l_([A-Za-z0-9_]+):[ \t]*(?:#.*)?\Z")
 _ENTRY_RE = re.compile(r'(?P<prefix>[ \t]*(?P<key>[^\s:#"]+):[ \t]*[0-9]*[ \t]*")')
 _SUFFIX_RE = re.compile(r"[ \t]*(?:#.*)?\Z")
@@ -93,15 +94,15 @@ def split_lines(text: str, *, ignore_invalid: bool = False) -> list[Line]:
     return lines
 
 
-def hard_problems(src: str, dst: str) -> list[str]:
+def hard_problems(src: str, dst: str, *, token_re: re.Pattern[str] = TOKEN_RE) -> list[str]:
     """Valida códigos/escapes sem aplicar a restrição CSV de ponto e vírgula."""
     problems = []
     for char in STRUCT_CHARS:
         if src.count(char) != dst.count(char):
             problems.append(f"quantidade de '{char}' mudou ({src.count(char)} -> {dst.count(char)})")
-    if sorted(EU4_TOKEN_RE.findall(src)) != sorted(EU4_TOKEN_RE.findall(dst)):
+    if sorted(token_re.findall(src)) != sorted(token_re.findall(dst)):
         problems.append("códigos do jogo ou escapes diferentes")
-    problems.extend(color_problems(src, dst, EU4_TOKEN_RE))
+    problems.extend(color_problems(src, dst, token_re))
     if (src[:len(src) - len(src.lstrip())] != dst[:len(dst) - len(dst.lstrip())]
             or src[len(src.rstrip()):] != dst[len(dst.rstrip()):]):
         problems.append("espaços no início/fim mudaram")
@@ -115,6 +116,8 @@ class LocFile:
     path: Path
     encoding: str
     lines: list[Line]
+    game_label: ClassVar[str] = "EU4"
+    hard_problems = staticmethod(hard_problems)
 
     @classmethod
     def read(cls, path: str | Path, *, ignore_invalid: bool = False) -> "LocFile":
@@ -161,7 +164,7 @@ def compare(src: LocFile, dst: LocFile, target_languages: set[str],
     """Somente o valor no idioma selecionado pode mudar; a estrutura é imutável."""
     problems = []
     if dst.encoding != "utf-8-sig":
-        problems.append("arquivo EU4 de saída sem UTF-8 com BOM")
+        problems.append(f"arquivo {src.game_label} de saída sem UTF-8 com BOM")
     if len(src.lines) != len(dst.lines):
         return problems + [f"número de linhas difere: {len(src.lines)} vs {len(dst.lines)}"]
     for number, (original, translated) in enumerate(zip(src.lines, dst.lines), 1):
@@ -183,5 +186,5 @@ def compare(src: LocFile, dst: LocFile, target_languages: set[str],
         if original.language not in target_languages or original.language != source_language:
             problems.append(f"{label}: idioma não selecionado foi alterado")
             continue
-        problems.extend(f"{label}: {problem}" for problem in hard_problems(original.value, translated.value))
+        problems.extend(f"{label}: {problem}" for problem in src.hard_problems(original.value, translated.value))
     return problems

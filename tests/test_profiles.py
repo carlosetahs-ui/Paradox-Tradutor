@@ -40,7 +40,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(cfg["translate"]["write_columns"], ["english"])
         self.assertEqual(cfg["translate"]["source_column"], "english")
         self.assertEqual(cfg["translate"]["mode"], "overlay")
-        self.assertEqual(set(PROFILES), {"ck2", "eu4"})
+        self.assertEqual(set(PROFILES), {"ck2", "eu4", "ck3"})
 
     def test_unknown_and_malformed_game_rejected(self):
         for game in ("[game]\nid='eu5'", "[game]\nid=1", "[game]\nid=[]", "game='eu4'"):

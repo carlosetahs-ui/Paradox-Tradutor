@@ -1,6 +1,6 @@
-# Tradutor de Mods Paradox — CK2 e EU4
+# Tradutor de Mods Paradox — CK2, EU4 e CK3
 
-Traduz a pasta `localisation` de mods do **Crusader Kings II** e do **Europa Universalis IV**
+Traduz os textos de mods do **Crusader Kings II**, **Europa Universalis IV** e **Crusader Kings III**
 para português do Brasil, preservando chaves, códigos do jogo, comentários e quebras de linha.
 Por padrão, cria um mod de tradução separado (`overlay`) e mantém o original intacto.
 Configurações antigas continuam usando CK2, e a entrada `python ck2tr.py` continua compatível.
@@ -9,6 +9,7 @@ Configurações antigas continuam usando CK2, e a entrada `python ck2tr.py` cont
 | --- | --- | --- | --- |
 | `ck2` (padrão) | `localisation/*.csv` | Preserva encoding, colunas e marcador final `x` | `overlay` e `inplace` com backup |
 | `eu4` | `localisation/**/*.yml` | UTF-8 com BOM; preserva cabeçalhos, versões e comentários | `overlay` obrigatório |
+| `ck3` | `localization/**/*.yml` | UTF-8 com BOM, com proteção de ícones, referências e formatação do CK3 | `overlay` obrigatório |
 
 Requer **Python 3.11 ou superior**. O núcleo e os testes usam apenas a biblioteca padrão.
 
@@ -126,8 +127,33 @@ ative o original e a tradução no launcher e coloque a tradução depois do ori
 
 O exemplo EU4 usa `echo` para testar sem chamadas reais.
 Troque o backend usando as mesmas opções e instalações da tabela acima.
-Os perfis compartilham a implementação dos backends, cache e glossário. O mesmo banco SQLite pode servir
-aos dois jogos: as chaves do EU4 são separadas das do CK2, cujas entradas antigas continuam válidas.
+Os perfis compartilham os backends, cache e glossário. O mesmo banco SQLite pode servir aos três jogos,
+com chaves separadas por perfil e compatibilidade com as entradas antigas do CK2.
+
+### Crusader Kings III
+
+Copie o [exemplo CK3](examples/config.ck3.toml) para `config.ck3.toml` na raiz do projeto e ajuste `[[mods]].path`
+para a pasta do mod que contém `localization`. Se omitir `[[mods]].name`, o programa tenta ler o nome
+da dependência de `descriptor.mod`.
+
+```powershell
+python ck2tr.py scan --config config.ck3.toml
+python ck2tr.py translate --config config.ck3.toml --limit 30
+python ck2tr.py verify --config config.ck3.toml
+```
+
+O exemplo começa com `backend = "echo"` para testar sem internet. Escolha um backend de tradução na tabela
+de instalação e execute `translate` sem `--limit` para processar o mod completo. Execute `verify` ou
+`package` com a mesma configuração para conferir a saída ou gerar o ZIP.
+
+O CK3 usa `overlay` e grava em `saida_ck3` por padrão. Os `.yml` mantêm o caminho relativo e o nome do
+arquivo, inclusive dentro de `replace`, e são gravados com BOM em UTF-8. A validação preserva códigos
+como `@prestige_icon!`, `#bold ...#!`, `[GetPlayer.GetName]`, `$VAR$` e `\n`.
+
+Com `source_column = "english"` e `write_columns = ["english"]`, selecione **inglês** no CK3 para ver os
+textos do mod em PT-BR. Para usar outro idioma de origem, indique o mesmo idioma em `source_column` e
+`write_columns` e escolha um backend compatível. Copie a pasta `<mod>_ptbr` e o `.mod` externo para
+`Documentos/Paradox Interactive/Crusader Kings III/mod` e carregue a tradução depois do mod original.
 
 
 ## Tradução
@@ -194,7 +220,8 @@ Para sugerir termos a partir do cache, use `python glossario_do_cache.py` ou `ck
 Sem argumentos, a ferramenta usa o cache antigo da raiz, quando existe, ou `data/cache/cache.sqlite`,
 e grava as sugestões em `saida/`. Revise-as antes de incorporar aos arquivos de `data/terms/`.
 
-Todos esses comandos funcionam com os dois perfis; use `--config config.eu4.toml` para sua configuração EU4.
+Todos esses comandos funcionam nos três perfis. Use `--config config.eu4.toml` para EU4 ou
+`--config config.ck3.toml` para CK3.
 
 No CK2, o modo `inplace` altera o mod original com backup em `saida/backup/` e bloqueia uma segunda execução
 até que o original seja restaurado. Para o uso normal, mantenha `mode = "overlay"`.
@@ -240,14 +267,17 @@ docs/                   Documentação detalhada
 examples/
     config.ck2.toml     Exemplo CK2 para copiar à raiz
     config.eu4.toml     Exemplo EU4 com teste offline
+    config.ck3.toml     Exemplo CK3 com teste offline
 data/
     terms/              keep.txt, glossary.txt e substituicoes.txt versionados
     cache/              Cache SQLite local, ignorado pelo Git
 mods/                   Mods originais locais, ignorados pelo Git
 saida/                  Traduções CK2, relatórios, sugestões e pacotes gerados
 saida_eu4/              Saída do exemplo EU4
+saida_ck3/              Saída do exemplo CK3
 config.toml             Configuração local ativa, ignorada pelo Git
 config.eu4.toml         Configuração local EU4 opcional, ignorada pelo Git
+config.ck3.toml         Configuração local CK3 opcional, ignorada pelo Git
 ck2tr.py                Entrada de execução direta
 glossario_do_cache.py   Entrada da ferramenta de termos
 pyproject.toml          Instalação e dependências opcionais
@@ -276,7 +306,6 @@ Os backends opcionais dependem da compatibilidade de suas próprias bibliotecas 
 
 Para adicionar um jogo, crie seu perfil em `profiles.py`, implemente o parser e registre o formato em
 `localisation.py`, incluindo os descritores e os testes de preservação e integração necessários.
-Somente CK2 e EU4 têm suporte implementado; escolher outro nome de jogo não adapta automaticamente seu formato.
 
 Detalhes sobre proteção de códigos, glossário, revisão e limitações estão em
 [Como o tradutor funciona](docs/funcionamento.md).

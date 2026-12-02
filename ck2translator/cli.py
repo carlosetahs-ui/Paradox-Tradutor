@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tradutor de localisation de mods Paradox (CK2 e Europa Universalis IV).
+"""Tradutor de localização de mods Paradox (CK2, EU4 e CK3).
 
   python ck2tr.py scan      --config config.toml     # só analisa 
   python ck2tr.py translate --config config.toml     # traduz os mods listados
@@ -27,11 +27,11 @@ from itertools import islice
 from pathlib import Path, PurePosixPath
 from threading import Event, Lock
 
-from .ck2loc import EU4_TOKEN_RE, TOKEN_RE
+from .ck2loc import TOKEN_RE
 from . import localisation, revisao
 from .config import BACKENDS, ConfigError, Mod, load_config, resolve_mods
 from .files import atomic_path, atomic_write, write_if_changed
-from .profiles import get_profile, write_descriptors
+from .profiles import LANGUAGE_INFO, get_profile, write_descriptors
 from .quality import quality_problems, unchanged_prose
 from . import __version__
 from .translator import (PROMPT_VERSION, ArgosBackend, Backend, BackendError, Cache, EchoBackend, GeminiBackend,
@@ -53,12 +53,12 @@ def loc_files(mod: Mod, cfg: dict) -> list[Path]:
 
 
 def _read_loc(path: Path, cfg: dict, *, data: bytes | None = None):
+    profile = get_profile(cfg)
     try:
-        game = get_profile(cfg).id
-        loc = localisation.read(path, game, ignore_invalid=True, data=data)
+        loc = localisation.read(path, profile.id, ignore_invalid=True, data=data)
     except (ValueError, UnicodeError) as error:
         raise ConfigError(f"Localisation inválida em {path}: {error}") from error
-    if game == "eu4":
+    if profile.suffix == ".yml":
         for number, line in enumerate(loc.lines, 1):
             if line.invalid_reason:
                 print(f"AVISO: Localisation inválida em {path}: linha {number} ignorada na tradução "
@@ -102,19 +102,24 @@ def build_backend(cfg: dict, override: str | None, *, offline: bool = False):
         return backend
     if kind == "echo":
         return EchoBackend()
+    source_lang = m.get("source_lang", "en")
+    if get_profile(cfg).id == "ck3" and "source_lang" not in m:
+        source_lang, _ = LANGUAGE_INFO[cfg["translate"]["source_column"]]
+        if kind == "google" and source_lang == "zh":
+            source_lang = "zh-CN"
     if kind == "translators":
         return TranslatorsBackend(m.get("providers", ["google", "bing", "alibaba", "yandex"]),
-                                  m.get("source_lang", "en"), m.get("target_lang", "pt"), limiter,
+                                  source_lang, m.get("target_lang", "pt"), limiter,
                                   int(m.get("max_retries", 4)), float(m.get("backoff_base", 15)),
                                   float(m.get("cooldown", 600)), int(m.get("max_chars", 3000)),
                                   timeout=float(m.get("timeout", 30)))
     if kind == "google":
-        return GoogleBackend(m.get("source_lang", "en"), m.get("target_lang", "pt"),
+        return GoogleBackend(source_lang, m.get("target_lang", "pt"),
                              (float(m.get("pause_min", 1.0)), float(m.get("pause_max", 2.0))),
                              int(m.get("long_pause_every", 100)), float(m.get("long_pause", 30)),
                              timeout=float(m.get("timeout", 30)))
     if kind == "argos":
-        return ArgosBackend(m.get("source_lang", "en"), m.get("target_lang", "pt"))
+        return ArgosBackend(source_lang, m.get("target_lang", "pt"))
     name = m.get("name")
     if not name:
         raise ConfigError("Defina [model] name na config (ex.: name = \"qwen2.5:7b-instruct\").")
@@ -241,6 +246,9 @@ def translate_mod(mod: Mod, cfg: dict, translator: Translator, limit: int | None
     out_root: Path = tr["output_dir"]
     if tr["mode"] == "overlay":
         return _translate_overlay(mod, cfg, translator, limit)
+    profile = get_profile(cfg)
+    if profile.overlay_only:
+        raise ConfigError(f"{profile.id.upper()} exige translate.mode = 'overlay' para gerar um mod de tradução separado.")
 
     backup = out_root / "backup" / mod.slug
     if backup.exists():
@@ -277,7 +285,7 @@ def translate_mod(mod: Mod, cfg: dict, translator: Translator, limit: int | None
 def _apply_translations(loc, name: str, cfg: dict, results: dict[str, Result], report: list[list[str]],
                         *, source_loc=None) -> int:
     tr = cfg["translate"]
-    game = get_profile(cfg).id
+    profile = get_profile(cfg)
     changed = 0
     original = loc if source_loc is None else source_loc
     for line, source in localisation.source_entries(original, tr["source_column"], destination=loc):
@@ -288,9 +296,9 @@ def _apply_translations(loc, name: str, cfg: dict, results: dict[str, Result], r
             report.append([name, line.key, "falha", source, res.note])
             continue
         new = fit_cp1252(res.text) if not loc.encoding.startswith("utf-8") else res.text
-        if tr["safety"] != "normal" or game == "eu4":
+        if tr["safety"] != "normal" or profile.suffix == ".yml":
             new = normalize_punct(source, new)
-            bad = localisation.hard_problems(source, new, game)
+            bad = localisation.hard_problems(source, new, profile.id)
             if bad:
                 report.append([name, line.key, "revertida", source, "; ".join(bad)])
                 continue
@@ -312,10 +320,10 @@ def _write_report(out_root: Path, mod: Mod, report: list[list[str]]) -> None:
             writer.writerows(report)
             write_if_changed(rep, f.getvalue().encode("utf-8-sig"))
         if report:
-            print(f"  {len(report)} linhas ficaram em inglês (veja {rep})")
+            print(f"  {len(report)} linha(s) ficaram no idioma original (veja {rep})")
     reverted = sum(row[2] == "revertida" for row in report)
     if reverted:
-        print(f"  {reverted} linha(s) voltaram ao inglês pela trava de segurança (veja o relatório)")
+        print(f"  {reverted} linha(s) voltaram ao idioma original pela trava de segurança (veja o relatório)")
 
 
 def _overlay_policy(cfg: dict, translator: Translator) -> bytes:
@@ -497,7 +505,7 @@ def make_translator(cfg: dict, backend_override: str | None, *, offline: bool = 
     translator = Translator(backend, cache, cfg["glossary_terms"], cfg["keep_terms"],
                             cfg["translate"].get("context", ""), reuse_from=reuse,
                             paranoid=cfg["translate"]["safety"] == "paranoid", post=post,
-                            game=get_profile(cfg).id)
+                            game=get_profile(cfg).id, source_column=cfg["translate"]["source_column"])
     return backend, cache, translator
 
 
@@ -599,6 +607,7 @@ ficou errada, é só ela: o jogo não depende da tradução para funcionar. Para
 
 def cmd_package(cfg: dict, mods: list[Mod]) -> int:
     out_root: Path = cfg["translate"]["output_dir"]
+    profile = get_profile(cfg)
     if cfg["translate"]["mode"] != "overlay":
         print("O comando package exige translate.mode = 'overlay'.")
         return 1
@@ -607,11 +616,11 @@ def cmd_package(cfg: dict, mods: list[Mod]) -> int:
     for mod in mods:
         folder = out_root / f"{mod.slug}_ptbr"
         descr = out_root / f"{mod.slug}_ptbr.mod"
-        if not (folder / "localisation").is_dir() or not descr.exists():
+        if not (folder / profile.loc_directory).is_dir() or not descr.exists():
             print(f"{mod.name}: nada para empacotar (rode 'translate' em modo overlay antes).")
             failures += 1
             continue
-        if get_profile(cfg).id == "eu4" and not (folder / "descriptor.mod").is_file():
+        if profile.overlay_only and not (folder / "descriptor.mod").is_file():
             print(f"{mod.name}: falta descriptor.mod interno; rode 'translate' novamente.")
             failures += 1
             continue
@@ -620,11 +629,10 @@ def cmd_package(cfg: dict, mods: list[Mod]) -> int:
             failures += 1
             continue
         zpath = out_root / f"{mod.slug}_ptbr.zip"
-        languages = {"english": "INGLÊS", "french": "FRANCÊS", "german": "ALEMÃO", "spanish": "ESPANHOL",
-                     "russian": "RUSSO"}
         readme = LEIA_ME.format(name=mod.name, slug=mod.slug,
-                               game=get_profile(cfg).name,
-                               languages=", ".join(languages[c] for c in cfg["translate"]["write_columns"]))
+                               game=profile.name,
+                               languages=", ".join(LANGUAGE_INFO[c][1].upper()
+                                                   for c in cfg["translate"]["write_columns"]))
         with atomic_path(zpath) as temporary:
             with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as z:
                 z.write(descr, descr.name)
@@ -649,7 +657,7 @@ def suggest_terms(texts: list[str], min_count: int = 5, *, game: str = "ck2") ->
     cap_mid: collections.Counter = collections.Counter()
     lower: collections.Counter = collections.Counter()
     toks_all = []
-    token_re = EU4_TOKEN_RE if game == "eu4" else TOKEN_RE
+    token_re = localisation.token_pattern(game)
     for t in texts:
         toks = _TOK_RE.findall(mask(t, token_re=token_re)[0].replace("\\n", "\n"))
         toks_all.append(toks)
@@ -709,13 +717,13 @@ def cmd_terms(cfg: dict, mods: list[Mod], min_count: int) -> int:
 _STRUCT = "[]$\u00a7\u00a3{}\\"
 
 
-def struct_warnings(src: str, dst: str) -> list[str]:
+def struct_warnings(src: str, dst: str, *, token_re: re.Pattern[str] = TOKEN_RE) -> list[str]:
     """Diferenças estruturais entre o texto original e o traduzido que podem quebrar o jogo."""
     w: list[str] = []
     for ch in _STRUCT:
         if src.count(ch) != dst.count(ch):
             w.append(f"quantidade de '{ch}' mudou: {src.count(ch)} -> {dst.count(ch)}")
-    a, b = TOKEN_RE.findall(src), TOKEN_RE.findall(dst)
+    a, b = token_re.findall(src), token_re.findall(dst)
     if sorted(a) != sorted(b):
         w.append(f"códigos do jogo diferentes: {a} -> {b}")
     elif a != b:
@@ -736,7 +744,7 @@ _MANIFEST_NAME = "translation_manifest.json"
 def _translation_directory(cfg: dict, mod: Mod) -> Path:
     tr = cfg["translate"]
     if tr["mode"] == "overlay":
-        return tr["output_dir"] / f"{mod.slug}_ptbr" / "localisation"
+        return tr["output_dir"] / f"{mod.slug}_ptbr" / get_profile(cfg).loc_directory
     return tr["output_dir"] / "backup" / mod.slug / "localisation"
 
 
@@ -809,8 +817,9 @@ def _translation_pairs(cfg: dict, mod: Mod) -> list[tuple[Path, Path]]:
 def cmd_diff(cfg: dict, mods: list[Mod], find: str | None) -> int:
     """Mostra original x traduzido. Sem --find: só as linhas com algum aviso. Com --find: todas as que contêm o texto."""
     tr = cfg["translate"]
-    game = get_profile(cfg).id
-    token_re = EU4_TOKEN_RE if game == "eu4" else TOKEN_RE
+    profile = get_profile(cfg)
+    token_re = localisation.token_pattern(profile.id)
+    diff_tokens = token_re if profile.id == "ck3" else TOKEN_RE
     query = find.lower() if find else None
     src_col, shown, total_warn = tr["source_column"], 0, 0
     for mod in mods:
@@ -836,14 +845,14 @@ def cmd_diff(cfg: dict, mods: list[Mod], find: str | None) -> int:
                     if query and not any(query in value.lower() for value in (a.key, ta, tb)):
                         continue
                     unchanged = localisation.cell(src, a, column) == tb
-                    warns = [] if unchanged else struct_warnings(ta, tb)
+                    warns = [] if unchanged else struct_warnings(ta, tb, token_re=diff_tokens)
                     if not unchanged or ta == tb:
                         warns.extend(quality_problems(ta, tb))
                     if unchanged_prose(ta, tb, keep=cfg.get("keep_terms", []),
                                        glossary=cfg.get("glossary_terms", {}), token_re=token_re):
                         warns.append("prosa em inglês ficou igual ao original; confira se faltou traduzir")
-                    if game == "eu4" and not unchanged:
-                        warns.extend(w for w in localisation.hard_problems(ta, tb, game) if w not in warns)
+                    if profile.suffix == ".yml" and not unchanged:
+                        warns.extend(w for w in localisation.hard_problems(ta, tb, profile.id) if w not in warns)
                     if not query and not warns:
                         continue
                     if not printed_head:
@@ -901,7 +910,7 @@ def _positive_int(value: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Tradutor de mods Paradox (CK2 e EU4) para português do Brasil.")
+    ap = argparse.ArgumentParser(description="Tradutor de mods Paradox (CK2, EU4 e CK3) para português do Brasil.")
     ap.add_argument("--version", action="version", version=f"CK2 Tradutor {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("argos-setup", help="baixa o pacote de idiomas en->pt do Argos (uma vez só, precisa de internet)")

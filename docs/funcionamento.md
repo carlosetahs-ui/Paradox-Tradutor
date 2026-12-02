@@ -2,14 +2,14 @@
 
 Consulte o [guia de instalação e uso](../README.md) para começar.
 
-Traduz a pasta `localisation` de **mods selecionados** do Crusader Kings II ou Europa Universalis IV para português do Brasil,
+Traduz os textos de **mods selecionados** do Crusader Kings II, Europa Universalis IV e Crusader Kings III para português do Brasil,
 usando um modelo de IA local (ollama/openai-compat), a API Gemini do Google AI Studio,
 tradução offline (argos) ou serviços online (translators/google).
 Python 3.11+; o núcleo só usa a biblioteca padrão (cada backend pede o seu `pip install`).
 
 ## Estratégia
 
-**1. Perfis por jogo.** `[game] id = "ck2"` seleciona CK2, e `id = "eu4"` seleciona EU4.
+**1. Perfis por jogo.** `[game]` aceita `id = "ck2"`, `id = "eu4"` e `id = "ck3"`.
 Sem essa seção, o comportamento permanece CK2: configurações existentes e a entrada `ck2tr.py`
 continuam funcionando. Cada execução usa um perfil para os mods listados.
 
@@ -28,21 +28,25 @@ Use `write_columns = [source_column]`: os identificadores devem coincidir, por e
 renomeados, e a tradução PT-BR ocupa esse idioma nativo. Selecione inglês no EU4 para o padrão;
 não crie um cabeçalho `l_portuguese:`.
 
+**1c. Idiomas do CK3.** O CK3 lê `.yml` em `localization`, incluindo subpastas como `english` e
+`replace`. A tradução ocupa o mesmo idioma nativo dos arquivos de origem. Com `english` e
+`["english"]`, selecione inglês no jogo para ver os textos do mod em PT-BR.
+
 **2. Mod de tradução separado (`overlay`, padrão).** Para cada mod, o programa cria
 `saida/<mod>_ptbr/localisation/` com os arquivos **com o mesmo nome** dos originais, mais um
 `<mod>_ptbr.mod` com `dependencies = { "<nome do mod original>" }`. Pela wiki do CK2, um arquivo de mod
 com o mesmo nome substitui o original, e o `dependencies` faz o mod de tradução carregar depois.
 O mod original nunca é alterado. (A wiki também diz que, para chaves duplicadas em arquivos diferentes,
 o primeiro arquivo carregado vence, por isso a estratégia não depende de chaves duplicadas.)
-No EU4, os caminhos relativos dentro de `localisation` também são mantidos. A saída inclui
+No EU4 e no CK3, os caminhos relativos dos arquivos de localização são mantidos. A saída inclui
 `<mod>_ptbr.mod` externo e `<mod>_ptbr/descriptor.mod` interno, ambos com nome, tag `Translation`
 e dependência do mod original. Apenas o descritor externo contém `path`. O campo opcional
 `[game] supported_version` é escrito nos dois arquivos quando configurado; indique uma versão que
 você verificou. Não se reutilizam IDs de publicação (`remote_file_id`) do original.
-O nome da dependência vem de `mods.name`, de `mods.mod_file` ou, no EU4, de `descriptor.mod` do
+O nome da dependência vem de `mods.name`, de `mods.mod_file` ou, no EU4 e no CK3, de `descriptor.mod` do
 original. Confira o nome exato para que a dependência funcione no launcher.
 
-O EU4 aceita somente `overlay`, inclusive se você tentar sobrescrever o modo pela linha de comando.
+EU4 e CK3 aceitam somente `overlay`, inclusive quando o modo é passado pela linha de comando.
 No CK2, o modo `inplace` sobrescreve o mod, mas faz backup em `saida/backup/` e se recusa a rodar de novo,
 para nunca "traduzir português para português".
 
@@ -50,7 +54,7 @@ para nunca "traduzir português para português".
 (Windows-1252, UTF-8 ou UTF-8 com BOM), `\r\n` ou `\n` por linha, comentários, linhas vazias, cabeçalho,
 coluna final `x` e as outras colunas de idioma. O comando `verify` confere isso arquivo por arquivo.
 
-**3b. Preservação dos YMLs EU4.** O parser trata o dialeto de localisation Paradox diretamente,
+**3b. Preservação dos YMLs de EU4 e CK3.** O parser trata o dialeto de localização Paradox diretamente,
 sem serializar como YAML genérico. Preserva chave, versão numérica, cabeçalho, indentação,
 comentários completos e ao fim da linha, espaços, aspas e escapes literais, além do fim de linha
 de cada linha e da ausência de quebra final. A escrita é sempre UTF-8 com BOM; a leitura aceita
@@ -63,7 +67,9 @@ a resposta é rejeitada, o modelo é avisado e tenta de novo (3 tentativas); se 
 idioma original** e entra em `saida/<mod>_relatorio.csv`. Também são tratados: `;` no CSV CK2 (vira `,`),
 quebras de linha reais, `<think>`, cercas de código e caracteres fora do Windows-1252.
 No EU4, bandeiras como `@FRA` e `@[Root.GetTag]` e escapes como `\"` e `\\` também são protegidos.
-Pontos e vírgulas são permitidos nos valores EU4, e o conteúdo não passa pela conversão Windows-1252.
+No CK3, a proteção cobre ícones como `@prestige_icon!`, expressões como `[GetPlayer.GetName]`
+e marcações como `#bold ...#!`. A validação confere a ordem dessas marcações e se ainda há texto e
+códigos nos trechos formatados. Ambos os formatos `.yml` permitem pontos e vírgulas e são gravados em UTF-8.
 
 A validação também preserva a ordem dos códigos de cor e recusa trechos coloridos cujo conteúdo
 desapareceu. Não exige um `§!` novo quando a fonte usa `§W` como reset ou já contém cores abertas.
@@ -113,18 +119,17 @@ Como cada backend usa os termos: `ollama`/`openai`/`gemini` recebem no prompt ("
 `translators`, `argos` e `google` não entendem instruções, então o termo vira um marcador `{n}` (como os códigos do
 jogo) e **a tradução do glossário é colocada no lugar depois** — é imposição exata, sem depender do serviço.
 Cuidado: por isso um erro no glossário se repete em todas as linhas; revise antes de ativar.
-Os arquivos fornecidos são voltados a Game of Thrones. O exemplo EU4 os desativa: crie seus próprios
-arquivos ou use `[keep]` e `[glossary]` na configuração EU4.
+Os arquivos fornecidos são voltados a Game of Thrones. Os exemplos de EU4 e CK3 desativam esses
+arquivos. Use seus próprios arquivos de termos ou as seções `[keep]` e `[glossary]`.
 Para Elder Scrolls Universalis, use o [exemplo de configuração do EU4](../examples/config.eu4.toml)
 como ponto de partida e adicione termos como
 `Harvester = Colhedor`, `Mages Guild = Guilda dos Magos`, `High King = Alto Rei` e
 `Sacred Lake = Lago Sagrado`, além de Dunmer e nomes de deuses preservados.
 São escolhas editoriais específicas do mod e podem ser ajustadas na configuração.
 
-Os dois perfis usam os mesmos backends, a mesma classe de cache SQLite e o mesmo processamento de
-glossário e pós-edição. É possível apontar ambos para o mesmo banco, pois as chaves de tradução EU4
-têm identificação do jogo. O formato das chaves CK2 foi preservado, mantendo o cache antigo válido.
-Uma tradução CK2 não será aplicada automaticamente a um texto EU4 idêntico.
+Os perfis usam os mesmos backends, cache SQLite, glossário e pós-edição. Um único banco pode servir
+aos três perfis. As chaves de EU4 e CK3 incluem o jogo, e as do CK3 incluem também o idioma de origem.
+O formato das chaves do CK2 mantém a compatibilidade com o cache antigo.
 
 `python glossario_do_cache.py` lê `cache.sqlite` da raiz quando existe ou, caso contrário,
 `data/cache/cache.sqlite`, e grava `saida/keep_sugerido.txt` e `saida/glossary_sugerido.txt`
@@ -193,12 +198,9 @@ além dos avisos estruturais. `diff --find "texto ou chave"` também encontra en
 9. Ou copie a pasta <mod>_ptbr/ e o arquivo <mod>_ptbr.mod para a pasta mod do jogo e ative DEPOIS do original
 ```
 
-No EU4, você pode manter uma configuração separada `config.eu4.toml` e usar `--config config.eu4.toml`
-em todos esses comandos, incluindo `scan`, `status`, `terms`, `translate`, `diff`, `verify` e `package`.
-O exemplo começa em `backend = "echo"`, que só acrescenta `PT> ` para testar sem rede. Para obter
-português, escolha um dos backends reais e use as mesmas instruções de instalação do CK2.
-Instale o resultado em `Documentos/Paradox Interactive/Europa Universalis IV/mod` ou
-`Documentos/Paradox Interactive/Crusader Kings II/mod`, conforme o perfil escolhido.
+Use `--config config.eu4.toml` para EU4 ou `--config config.ck3.toml` para CK3 em todos esses comandos.
+Os exemplos usam `backend = "echo"`, que acrescenta `PT> ` para testar sem rede. Para obter português,
+escolha um backend de tradução. Instale o resultado em `Documentos/Paradox Interactive/<nome do jogo>/mod`.
 
 Comandos de apoio: `terms` (sugere nomes para o keep a partir dos textos), `diff` (original x traduzido; com
 `--find sacrific` mostra as linhas que contêm o texto, sem `--find` só as que têm aviso), `argos-setup`.
@@ -214,11 +216,11 @@ para conferir, e `package` recusa traduções com falhas estruturais. Os CSVs/YM
 ZIPs são gravados por substituição atômica. Linhas sem as colunas de destino ficam intactas e entram
 no relatório; o programa não acrescenta colunas ao CSV.
 
-No EU4, `verify` também confere o BOM, a estrutura de cada entrada, os cabeçalhos e comentários
+Em EU4 e CK3, `verify` também confere o BOM, a estrutura de cada entrada, os cabeçalhos e comentários
 preservados e os códigos/escapes. `diff` compara os valores do idioma escolhido. O ZIP contém
 os dois descritores e as instruções para instalar a tradução no jogo correspondente.
 
-`check` é um alias de `verify` e aceita as mesmas opções. Os exemplos CK2/EU4 trazem os comandos
+`check` é um alias de `verify` e aceita as mesmas opções. Os exemplos trazem os comandos
 de tradução, check e scan. Em `overlay`, `translation_manifest.json` registra os arquivos gerados:
 o check detecta arquivos apagados e o package recusa esse pacote incompleto. Uma tradução limitada
 por `--limit` exige apenas os arquivos realmente gerados. Saídas antigas sem manifesto continuam
@@ -234,8 +236,8 @@ do jogo, e tente `safety = "paranoid"`. Para achar o arquivo culpado, tire arqui
 
 ## Adicionar outros jogos
 
-Somente CK2 e EU4 estão implementados. Os perfis ficam em `ck2translator/profiles.py`, incluindo
-idiomas, contexto do prompt, extensão e política de descoberta dos arquivos. Para suportar outro
+Os perfis ficam em `ck2translator/profiles.py` e incluem idiomas, contexto do prompt, extensão e
+política de descoberta dos arquivos. Para suportar outro
 jogo, implemente seu parser, registre o formato em `ck2translator/localisation.py` e acrescente
 as regras de configuração e de descritores necessárias. Os comandos usam essa camada comum,
 enquanto os backends, cache, glossário e pós-edição continuam compartilhados.

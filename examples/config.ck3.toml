@@ -1,0 +1,31 @@
+# Copie para config.ck3.toml na raiz do projeto e ajuste [[mods]].
+# python ck2tr.py scan --config config.ck3.toml
+# python ck2tr.py translate --config config.ck3.toml --limit 30
+# python ck2tr.py verify --config config.ck3.toml
+# python ck2tr.py package --config config.ck3.toml
+
+[game]
+id = "ck3"
+# supported_version = "1.xx.*" # opcional, informe a versão que você verificou
+
+[model]
+backend = "echo" # teste offline. Para traduzir de fato, use um backend como argos, google ou gemini.
+
+[translate]
+# Use o mesmo idioma nativo na origem e no destino e selecione-o no jogo.
+source_column = "english"
+write_columns = ["english"]
+mode = "overlay"
+output_dir = "saida_ck3"
+cache = "data/cache/cache.sqlite"
+safety = "strict"
+
+# Arquivos de termos opcionais para o seu mod.
+keep_file = ""
+glossary_file = ""
+replace_file = ""
+
+[[mods]]
+path = 'mods/meu_mod_ck3' # pasta que contém localization e normalmente descriptor.mod
+# name = "Nome exato do mod original" # opcional quando descriptor.mod contém o nome
+# mod_file = 'mods/meu_mod_ck3.mod'    # descritor externo, se necessário

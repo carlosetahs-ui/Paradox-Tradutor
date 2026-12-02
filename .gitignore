@@ -1,6 +1,7 @@
 # Configuração local, credenciais e variáveis de ambiente
 /config.toml
 /config.eu4.toml
+/config.ck3.toml
 /config.local*.toml
 .env
 .env.*
@@ -9,6 +10,7 @@
 # Traduções, relatórios, backups e mods originais
 /saida/
 /saida_eu4/
+/saida_ck3/
 /output/
 /mods/
 /a game of thrones/

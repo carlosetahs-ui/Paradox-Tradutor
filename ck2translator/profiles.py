@@ -19,6 +19,21 @@ class GameProfile:
     recursive: bool
     languages: tuple[str, ...]
     prompt_context: str
+    loc_directory: str = "localisation"
+    overlay_only: bool = False
+
+
+LANGUAGE_INFO = {
+    "english": ("en", "inglês"),
+    "french": ("fr", "francês"),
+    "german": ("de", "alemão"),
+    "spanish": ("es", "espanhol"),
+    "russian": ("ru", "russo"),
+    "simp_chinese": ("zh", "chinês simplificado"),
+    "korean": ("ko", "coreano"),
+    "polish": ("pl", "polonês"),
+    "japanese": ("ja", "japonês"),
+}
 
 
 PROFILES = {
@@ -31,6 +46,12 @@ PROFILES = {
         "eu4", "Europa Universalis IV", ".yml", True,
         ("english", "french", "german", "spanish"),
         "Idade Moderna, diplomacia, comércio, exploração e impérios",
+        overlay_only=True,
+    ),
+    "ck3": GameProfile(
+        "ck3", "Crusader Kings III", ".yml", True, tuple(LANGUAGE_INFO),
+        "Idade Média, dinastias, vassalagem, intriga e religião",
+        loc_directory="localization", overlay_only=True,
     ),
 }
 
